@@ -21,7 +21,7 @@ export default async (request, context) => {
 
   // Raw passthrough. The image handler calls back into the site with ?__raw=1
   // to get the untransformed HTML without recursing through the rewriter.
-  if (url.searchParams.has("__raw") || url.pathname === "/lead-alerts.html") {
+  if (url.searchParams.has("__raw") || url.pathname === "/api/contact-alert") {
     return await context.next();
   }
 
