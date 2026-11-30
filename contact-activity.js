@@ -24,18 +24,15 @@
     const now = Date.now();
     if (now - (recent.get(key) ?? -Infinity) < 1200) return;
     recent.set(key, now);
-    const body = new URLSearchParams({
-      "form-name": "website-contact-activity",
-      "company-website": "",
-      event: action,
-      page,
-      control,
-      message: "Sweet! Somebody took action to contact PR Portable Cooling via " + control + "\n\nKeep an eye out for a call to the business phone or whatsapp!",
-      placement
-    });
     // Do not block phone links, popups, or navigation if tracking fails.
     try {
-      fetch("/lead-alerts.html", { method: "POST", body, keepalive: true }).catch(() => {});
+      const body = JSON.stringify({ event: action, page, control, placement, id: crypto.randomUUID() });
+      fetch("/api/contact-alert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: true,
+      }).catch(() => {});
     } catch {}
   }
 
