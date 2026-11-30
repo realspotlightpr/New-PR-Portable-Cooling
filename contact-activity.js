@@ -30,6 +30,7 @@
       event: action,
       page,
       control,
+      message: "Sweet! Somebody took action to contact PR Portable Cooling via " + control + "\n\nKeep an eye out for a call to the business phone or whatsapp!",
       placement
     });
     // Do not block phone links, popups, or navigation if tracking fails.
