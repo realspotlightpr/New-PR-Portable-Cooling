@@ -21,7 +21,7 @@ export default async (request, context) => {
 
   // Raw passthrough. The image handler calls back into the site with ?__raw=1
   // to get the untransformed HTML without recursing through the rewriter.
-  if (url.searchParams.has("__raw")) {
+  if (url.searchParams.has("__raw") || url.pathname === "/lead-alerts.html") {
     return await context.next();
   }
 
@@ -155,6 +155,7 @@ async function serveImage(url) {
 }
 
 const INJECT = `
+<script src="/contact-activity.js" defer></script>
 <script async src="https://www.googletagmanager.com/gtag/js?id=${AW_ID}"></script>
 <script>
 window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
