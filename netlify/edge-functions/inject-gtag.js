@@ -21,7 +21,7 @@ export default async (request, context) => {
 
   // Raw passthrough. The image handler calls back into the site with ?__raw=1
   // to get the untransformed HTML without recursing through the rewriter.
-  if (url.searchParams.has("__raw") || url.pathname === "/api/contact-alert") {
+  if (url.searchParams.has("__raw") || url.pathname === "/api/contact-alert" || url.pathname === "/api/cooling-chat") {
     return await context.next();
   }
 
@@ -46,7 +46,10 @@ export default async (request, context) => {
 
   let out;
   try {
-    out = transform(html, url.pathname);
+    const enabled = (url.hostname === "prportablecooling.com" || url.hostname === "www.prportablecooling.com")
+      ? Netlify.env.get("PRPC_CHAT_ENABLED") === "1"
+      : context.deploy?.context === "deploy-preview";
+    out = transform(html, url.pathname, enabled, Netlify.env.get("PRPC_CHAT_DISABLE_LEGACY") === "1");
   } catch (e) {
     out = html; // never break the live page over a transform bug
   }
@@ -57,7 +60,7 @@ export default async (request, context) => {
   return new Response(out, { status: res.status, headers });
 };
 
-function transform(html, pathname) {
+function transform(html, pathname, ownedChat = false, disableLegacyChat = false) {
   const p = encodeURIComponent(pathname || "/");
   let i = -1;
 
@@ -96,9 +99,13 @@ function transform(html, pathname) {
     '<script type="text/plain" data-disabled="dead-gtag-placeholder">'
   );
 
+  const widget = ownedChat
+    ? '<link rel="stylesheet" href="/cooling-chat.css"><script src="/cooling-chat.js" defer></script>'
+    : disableLegacyChat ? "" : LEGACY_CHAT;
+  const inject = INJECT.replace("<!-- PRPC_CHAT_WIDGET -->", widget);
   return out.includes("</body>")
-    ? out.replace("</body>", INJECT + "</body>")
-    : out + INJECT;
+    ? out.replace("</body>", inject + "</body>")
+    : out + inject;
 }
 
 async function serveImage(url) {
@@ -154,6 +161,8 @@ async function serveImage(url) {
   });
 }
 
+const LEGACY_CHAT = '<script src="https://widgets.leadconnectorhq.com/loader.js" data-resources-url="https://widgets.leadconnectorhq.com/chat-widget/loader.js" data-widget-id="6aa30090aabe9abc840a0ca1"></script>';
+
 const INJECT = `
 <script src="/contact-activity.js" defer></script>
 <script async src="https://www.googletagmanager.com/gtag/js?id=${AW_ID}"></script>
@@ -177,7 +186,7 @@ gtag("js",new Date());gtag("config","${AW_ID}");
 .bb-send{width:100%;margin-top:18px;background:#25D366;color:#fff;border:0;border-radius:10px;padding:14px;font-size:1.05rem;font-weight:700;cursor:pointer;font-family:inherit;}
 .bb-close{background:none;border:0;font-size:.85rem;color:#5a6b75;width:100%;margin-top:10px;cursor:pointer;font-family:inherit;}
 </style>
-<script src="https://widgets.leadconnectorhq.com/loader.js" data-resources-url="https://widgets.leadconnectorhq.com/chat-widget/loader.js" data-widget-id="6aa30090aabe9abc840a0ca1"></script>
+<!-- PRPC_CHAT_WIDGET -->
 <div class="bb-modal" id="bbModal">
   <div class="bb-card">
     <h3>Cotiza tu evento</h3>
