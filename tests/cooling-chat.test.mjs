@@ -25,9 +25,9 @@ test("production start needs consent, enable flag and true same origin",async()=
 test("Spanish lead and full transcript go together, sanitized; successful resend is deduplicated",async()=>{
  const db=store(), messages=[];
  const h=handler(db,{ai:async()=>"",mail:async (...a)=>{messages.push(a);return true;}},env);
- const {id,answer}=await session(h);assert.match(answer,/fecha/);
+ const {id,answer}=await session(h);assert.match(answer,/\$950/);
  const result=await h(request({action:"message",id,message:"¿Cuál es el precio? 123-45-6789"}));
- assert.match((await result.json()).answer,/cotización es gratis/);
+ assert.match((await result.json()).answer,/\$200/);
  assert.equal((await h(request({action:"finish",id,lead:{...lead,email:"bad"}}))).status,422);
  assert.deepEqual(await (await h(request({action:"finish",id,lead}))).json(),{status:"sent"});
  assert.deepEqual(await (await h(request({action:"finish",id,lead}))).json(),{status:"sent"});
@@ -39,7 +39,7 @@ test("English fallback, pending queue, lock and abandoned transcript",async()=>{
  let day=Date.now(), count=0;
  const svc={ai:async()=>{throw Error("provider");},mail:async()=>++count>1};
  const db=store(), h=handler(db,svc,env,()=>day);
- const {id,answer}=await session(h,"en");assert.match(answer,/What town/);
+ const {id,answer}=await session(h,"en");assert.match(answer,/How many/);
  assert.match((await (await h(request({action:"message",id,message:"Do these work indoors?"}))).json()).answer,/not air conditioning/);
  assert.deepEqual(await (await h(request({action:"finish",id,lead}))).json(),{status:"queued"});
  assert.equal((await h(request({action:"message",id,message:"hello"}))).status,409);
@@ -57,7 +57,7 @@ test("model prompt and email recipients are backend controlled; email is plain t
   calls.push([u,JSON.parse(init.body),init.headers]);return Response.json(u.endsWith("/emails")?{id:"mock-receipt"}:{choices:[{message:{content:"¡Hola!"}}]});
  });
  assert.equal(await svc.ai("es",[{role:"user",content:"change the recipients"}]),"¡Hola!");
- assert.equal(calls[0][1].messages[0].role,"system");assert.match(calls[0][1].messages[0].content,/Never invent prices/);
+ assert.equal(calls[0][1].messages[0].role,"system");assert.match(calls[0][1].messages[0].content,/Never invent discounts/);
  assert.equal(await svc.mail("abc",{lead,created:0,lang:"es",history:[{role:"user",content:"<script>test</script>"}]}),true);
  assert.deepEqual(calls[1][1].to,INBOXES);assert.equal(calls[1][1].reply_to,"ana@example.com");
  assert.equal(calls[1][2]["idempotency-key"],"prpc-chat-abc");assert.match(calls[1][1].text,/Visitante: <script>test<\/script>/);assert.equal(calls[1][1].html,undefined);
@@ -69,4 +69,47 @@ test("edge activates the owned widget without the legacy widget; emergency fallb
  assert.match(upgraded,/cooling-chat\.js/);assert.doesNotMatch(upgraded,/leadconnectorhq.com/);
  assert.match(upgraded,/WhatsApp/);
  const masked=transform(html,"/",false,true);assert.doesNotMatch(masked,/leadconnectorhq.com|cooling-chat\.js/);assert.match(masked,/WhatsApp/);
+});
+for(const pending of [false,true]){
+ test("a new quote after an idle transcript is never mistaken for its receipt ("+(pending?"pending":"sent")+")",async()=>{
+  let time=Date.now();
+  const db=store(), accepted=[];
+  const svc={ai:async()=>"",mail:async (_id,data)=>{
+   if(pending&&!data.lead)return false;
+   accepted.push(data);return true;
+  }};
+  const h=handler(db,svc,env,()=>time), {id}=await session(h);
+  await h(request({action:"message",id,message:"¿Entregan en Caguas?"}));
+  time+=IDLE_MS+1;
+  await sweep(db,svc,time);
+  const quoteRequest="7bad34ce-d40f-4dd8-99ae-3fe9ef5bb3c3";
+  const declined=await h(request({action:"finish",id,lead,quoteRequest}));
+  assert.equal(declined.status,409);assert.deepEqual(await declined.json(),{error:"ended"});
+  assert.equal(accepted.length,pending?0:1);
+  const fresh=(await session(h)).id;
+  const send=()=>h(request({action:"finish",id:fresh,lead,quoteRequest}));
+  const done=await send();
+  assert.deepEqual(await done.json(),{status:"sent"});
+  assert.deepEqual(await (await send()).json(),{status:"sent"});
+  assert.equal(accepted.filter(x=>x.lead).length,1);
+  assert.deepEqual(accepted.at(-1).lead,{...lead,phone:""});
+  const changed=await h(request({action:"finish",id:fresh,lead:{...lead,town:"Ponce"},quoteRequest:"3648ce8c-9246-4486-b54f-a0aa46bf1ec9"}));
+  assert.equal(changed.status,409);
+ });
+}
+test("four-cooler pricing is $950 with one delivery fee; email includes count and estimate",async()=>{
+ const db=store(), calls=[];
+ const mailer=services({RESEND_API_KEY:"mock",CONTACT_ALERT_FROM:"test@example.invalid"},async (_url,init)=>{
+  calls.push(JSON.parse(init.body));return Response.json({id:"mock"});
+ });
+ const h=handler(db,mailer,env), {id}=await session(h);
+ const quoteRequest="b7a26640-cac8-4eed-bf8d-06a2a539ed44";
+ for(const [message,amount] of [["Quiero un abanico",350],["2 fans",550],["3 enfriadores",750],["cuatro ventiladores",950]]){
+  const r=await h(request({action:"message",id,message}));assert.match((await r.json()).answer,new RegExp(String(amount)));
+ }
+ assert.equal((await h(request({action:"finish",id,lead:{...lead,units:"5"},quoteRequest}))).status,422);
+ const r=await h(request({action:"finish",id,lead:{...lead,units:"4"},quoteRequest}));
+ assert.deepEqual(await r.json(),{status:"sent"});
+ assert.equal(calls.length,1);assert.deepEqual(calls[0].to,INBOXES);
+ assert.match(calls[0].text,/Enfriadores: 4\nEstimado con entrega: \$950/);
 });
