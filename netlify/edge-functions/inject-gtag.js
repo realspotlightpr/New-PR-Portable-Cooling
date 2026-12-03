@@ -100,7 +100,7 @@ function transform(html, pathname, ownedChat = false, disableLegacyChat = false)
   );
 
   const widget = ownedChat
-    ? '<link rel="stylesheet" href="/cooling-chat.css"><script src="/cooling-chat.js" defer></script>'
+    ? '<link rel="stylesheet" href="/cooling-chat.css?v=corner-20261203"><script src="/cooling-chat.js?v=corner-20261203" defer></script>'
     : disableLegacyChat ? "" : LEGACY_CHAT;
   const inject = INJECT.replace("<!-- PRPC_CHAT_WIDGET -->", widget);
   return out.includes("</body>")
